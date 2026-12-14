@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Tesla Sync Lyrics | 車載同步歌詞系統</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts: Inter & Noto Sans TC -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <!-- 引入 FontAwesome 圖示 -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+    <style>
+      body {
+        font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        background-color: #09090b; /* 特斯拉深色模式底色 */
+        color: #f4f4f5;
+        overflow-x: hidden;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      /* 隱藏捲軸但保留平滑滾動功能 */
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+
+      /* 歌詞行平滑過渡動畫 */
+      .lyric-line {
+        transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        transform-origin: center left;
+      }
+
+      .lyric-active {
+        color: #ffffff;
+        font-weight: 800;
+        transform: scale(1.06);
+        text-shadow: 0 0 24px rgba(59, 130, 246, 0.45);
+      }
+
+      .lyric-inactive {
+        color: #52525b;
+        font-weight: 500;
+        transform: scale(0.96);
+      }
+
+      .lyric-inactive:hover {
+        color: #a1a1aa;
+      }
+
+      /* 頂部與底部漸層遮罩，營造車機沉浸感 */
+      .lyrics-mask {
+        mask-image: linear-gradient(
+          to bottom,
+          transparent 0%,
+          black 18%,
+          black 82%,
+          transparent 100%
+        );
+        -webkit-mask-image: linear-gradient(
+          to bottom,
+          transparent 0%,
+          black 18%,
+          black 82%,
+          transparent 100%
+        );
+      }
+    </style>
+  </head>
+  <body
+    class="h-screen flex flex-col justify-between bg-zinc-950 text-zinc-100"
+  >
+    <!-- 頂部導航與搜尋列 (專為車載大觸控按鈕設計) -->
+    <header
+      class="w-full px-4 py-3 bg-zinc-900/90 border-b border-zinc-800/80 backdrop-blur-md z-20 flex flex-wrap items-center justify-between gap-3"
+    >
+      <!-- 左側品牌識別與目前歌曲資訊 -->
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <div
+          class="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-500 shrink-0"
+        >
+          <i class="fa-solid fa-music text-lg"></i>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h1
+            id="trackTitle"
+            class="text-base sm:text-lg font-bold truncate text-white"
+          >
+            尚未載入歌曲
+          </h1>
+          <p id="trackArtist" class="text-xs sm:text-sm text-zinc-400 truncate">
+            點擊右側搜尋歌曲或匯入 LRC 歌詞
+          </p>
+        </div>
+      </div>
+
+      <!-- 右側操作按鈕群 -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- 藍牙延遲微調按鈕 -->
+        <button
+          onclick="openOffsetModal()"
+          class="px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition text-xs sm:text-sm font-semibold flex items-center gap-1.5 border border-zinc-700/70"
+          title="調整藍牙音訊延遲"
+        >
+          <i class="fa-solid fa-clock-rotate-left text-blue-400"></i>
+          <span id="offsetBadge">0.0s</span>
+        </button>
+
+        <!-- 搜尋線上歌詞 (LRCLIB) -->
+        <button
+          onclick="openSearchModal()"
+          class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 transition text-xs sm:text-sm font-bold text-white flex items-center gap-2 shadow-lg shadow-blue-600/20"
+        >
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <span class="hidden sm:inline">搜尋歌詞</span>
+        </button>
+
+        <!-- 手動貼上 LRC / 開發者說明 -->
+        <button
+          onclick="openLrcModal()"
+          class="px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition text-xs sm:text-sm font-semibold flex items-center gap-1.5 border border-zinc-700/70"
+        >
+          <i class="fa-solid fa-file-lines text-emerald-400"></i>
+          <span class="hidden md:inline">貼上 LRC</span>
+        </button>
+
+        <!-- 全螢幕切換 (車機瀏覽器實用) -->
+        <button
+          onclick="toggleFullScreen()"
+          class="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition text-zinc-300 border border-zinc-700/70"
+          title="全螢幕模式"
+        >
+          <i class="fa-solid fa-expand"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- 中央動態歌詞顯示區 -->
+    <main
+      class="relative flex-1 w-full max-w-4xl mx-auto overflow-hidden flex flex-col justify-center"
+    >
+      <!-- 歌詞滾動容器 -->
+      <div
+        id="lyricsContainer"
+        class="lyrics-mask w-full h-full overflow-y-auto no-scrollbar px-6 sm:px-12 py-[40vh] space-y-6 sm:space-y-8 text-left scroll-smooth"
+      >
+        <!-- 預設引導畫面 -->
+        <div class="text-center space-y-4 py-10">
+          <div
+            class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs text-zinc-400"
+          >
+            <span
+              class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"
+            ></span>
+            支援 LRCLIB 免費動態歌詞庫 & 藍牙延遲補償
+          </div>
+          <h2
+            class="text-2xl sm:text-4xl font-extrabold text-zinc-200 tracking-tight"
+          >
+            準備好在車上高歌一曲了嗎？
+          </h2>
+          <p
+            class="text-sm sm:text-base text-zinc-400 max-w-md mx-auto leading-relaxed"
+          >
+            點擊上方「搜尋歌詞」輸入歌名（例如：<span
+              class="text-zinc-200 font-semibold"
+              >周杰倫 晴天</span
+            >
+            或
+            <span class="text-zinc-200 font-semibold"
+              >告五人 披星戴月的想你</span
+            >），即可自動抓取同步時間軸歌詞。
+          </p>
+          <div class="pt-4">
+            <button
+              onclick="loadDemoLyrics()"
+              class="px-5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-sm font-bold text-white border border-zinc-700 transition active:scale-95"
+            >
+              <i class="fa-solid fa-play mr-2 text-blue-400"></i
+              >載入示範測試歌詞
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中心對準輔助線 (點擊歌詞行可快速跳轉時間) -->
+      <div
+        id="ToastBox"
+        class="fixed bottom-28 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-zinc-800/95 border border-zinc-700 text-xs sm:text-sm text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-30"
+      >
+        提示訊息
+      </div>
+    </main>
+
+    <!-- 底部車載大尺寸播放控制列 -->
+    <footer
+      class="w-full bg-zinc-900/95 border-t border-zinc-800/90 px-4 sm:px-8 py-3 sm:py-4 z-20 backdrop-blur-md"
+    >
+      <div class="max-w-4xl mx-auto space-y-3">
+        <!-- 進度條與時間顯示 -->
+        <div class="flex items-center gap-3">
+          <span
+            id="currentTimeText"
+            class="text-xs sm:text-sm font-mono text-zinc-400 w-12 text-right"
+            >00:00</span
+          >
+          <div class="relative flex-1 flex items-center">
+            <input
+              type="range"
+              id="progressBar"
+              min="0"
+              max="100"
+              value="0"
+              step="0.1"
+              class="w-full h-2.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
+            />
+          </div>
+          <span
+            id="totalTimeText"
+            class="text-xs sm:text-sm font-mono text-zinc-400 w-12"
+            >00:00</span
+          >
+        </div>
+
+        <!-- 控制按鈕列 (大按鈕防止開車/副駕誤觸) -->
+        <div class="flex items-center justify-between">
+          <!-- 左側：Spotify 連動狀態與登入按鈕 -->
+          <button
+            id="spotifyStatusBtn"
+            onclick="openSpotifyModal()"
+            class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-800 text-xs sm:text-sm font-semibold text-zinc-200 border border-zinc-700/70 transition active:scale-95"
+          >
+            <i
+              id="spotifyIcon"
+              class="fa-brands fa-spotify text-emerald-500 text-lg"
+            ></i>
+            <span id="spotifyStatusText">連接 Spotify</span>
+          </button>
+
+          <!-- 中央：播放 / 暫停 / 微調快退快進 (支援本機計時器 & Spotify 遙控) -->
+          <div class="flex items-center gap-3 sm:gap-5">
+            <button
+              onclick="handlePrevOrSeek()"
+              class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 flex items-center justify-center text-zinc-200 transition"
+              title="倒退 5 秒 / 上一首"
+            >
+              <i id="prevBtnIcon" class="fa-solid fa-rotate-left"></i>
+            </button>
+
+            <button
+              id="playPauseBtn"
+              onclick="togglePlay()"
+              class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white hover:bg-zinc-200 active:scale-95 flex items-center justify-center text-zinc-950 text-xl sm:text-2xl shadow-lg transition"
+            >
+              <i id="playPauseIcon" class="fa-solid fa-play ml-0.5"></i>
+            </button>
+
+            <button
+              onclick="handleNextOrSeek()"
+              class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 flex items-center justify-center text-zinc-200 transition"
+              title="快進 5 秒 / 下一首"
+            >
+              <i id="nextBtnIcon" class="fa-solid fa-rotate-right"></i>
+            </button>
+          </div>
+
+          <!-- 右側：字體大小切換 -->
+          <div class="flex items-center gap-1.5">
+            <button
+              onclick="changeFontSize(-1)"
+              class="w-10 h-10 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-sm transition"
+            >
+              A-
+            </button>
+            <button
+              onclick="changeFontSize(1)"
+              class="w-10 h-10 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-base transition"
+            >
+              A+
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <!-- ==================== 彈窗 1：線上搜尋歌詞 (串接 LRCLIB 免費開源 API) ==================== -->
+    <div
+      id="searchModal"
+      class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[85vh]"
+      >
+        <div
+          class="p-5 border-b border-zinc-800 flex items-center justify-between"
+        >
+          <h3 class="text-lg font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-cloud-arrow-down text-blue-400"></i>
+            搜尋動態歌詞 (LRCLIB)
+          </h3>
+          <button
+            onclick="closeModal('searchModal')"
+            class="w-9 h-9 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="p-5 space-y-4 flex-1 overflow-y-auto">
+          <form onsubmit="searchLyricsFromAPI(event)" class="flex gap-2">
+            <input
+              type="text"
+              id="searchInput"
+              placeholder="輸入歌名或歌手 (例: 晴天 周杰倫)"
+              class="flex-1 px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500 text-sm sm:text-base"
+            />
+            <button
+              type="submit"
+              class="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-white shrink-0 transition"
+            >
+              搜尋
+            </button>
+          </form>
+
+          <!-- 搜尋結果列表 -->
+          <div id="searchResults" class="space-y-2.5">
+            <p class="text-xs text-zinc-500 text-center py-6">
+              輸入關鍵字後將從全球開源歌詞庫 LRCLIB 抓取含時間軸的 LRC 歌詞
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 彈窗 2：手動貼上 LRC 歌詞 ==================== -->
+    <div
+      id="lrcModal"
+      class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl"
+      >
+        <div
+          class="p-5 border-b border-zinc-800 flex items-center justify-between"
+        >
+          <h3 class="text-lg font-bold text-white">貼上自訂 LRC 歌詞</h3>
+          <button
+            onclick="closeModal('lrcModal')"
+            class="w-9 h-9 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="p-5 space-y-4">
+          <textarea
+            id="lrcTextarea"
+            rows="8"
+            placeholder="[00:12.34] 這裡貼上標準 LRC 格式歌詞&#10;[00:16.78] 系統會自動解析時間軸並同步滾動..."
+            class="w-full p-3.5 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-200 font-mono text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
+          ></textarea>
+          <div class="flex justify-end gap-2">
+            <button
+              onclick="closeModal('lrcModal')"
+              class="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 text-sm font-semibold"
+            >
+              取消
+            </button>
+            <button
+              onclick="applyCustomLrc()"
+              class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"
+            >
+              載入歌詞
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 彈窗 3：藍牙延遲時間軸補償 ==================== -->
+    <div
+      id="offsetModal"
+      class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl p-6 space-y-5"
+      >
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg font-bold text-white">藍牙音訊延遲微調</h3>
+          <button
+            onclick="closeModal('offsetModal')"
+            class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-400"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <p class="text-xs text-zinc-400 leading-relaxed">
+          特斯拉車機透過藍牙播放手機音樂時，通常會有
+          <span class="text-white font-semibold">0.5 ~ 1.5 秒</span>
+          的音訊延遲。若歌詞跑太快，請按「延後歌詞」。
+        </p>
+        <div
+          class="flex items-center justify-between bg-zinc-950 p-4 rounded-2xl border border-zinc-800"
+        >
+          <button
+            onclick="adjustOffset(-0.2)"
+            class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-bold text-sm"
+          >
+            -0.2s
+          </button>
+          <span
+            id="offsetDisplay"
+            class="text-2xl font-mono font-extrabold text-blue-400"
+            >0.0s</span
+          >
+          <button
+            onclick="adjustOffset(0.2)"
+            class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-bold text-sm"
+          >
+            +0.2s
+          </button>
+        </div>
+        <button
+          onclick="resetOffset()"
+          class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300"
+        >
+          歸零重置
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== 彈窗 4：Spotify 自動同步設定與 PKCE 登入 ==================== -->
+    <div
+      id="spotifyModal"
+      class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+      >
+        <div
+          class="p-5 border-b border-zinc-800 flex items-center justify-between"
+        >
+          <h3 class="text-lg font-bold text-white flex items-center gap-2">
+            <i class="fa-brands fa-spotify text-emerald-500 text-xl"></i>
+            Spotify 車機自動同步設定
+          </h3>
+          <button
+            onclick="closeModal('spotifyModal')"
+            class="w-9 h-9 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400"
+          >
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="p-6 space-y-5 overflow-y-auto text-sm text-zinc-300">
+          <!-- 已連線狀態區塊 -->
+          <div
+            id="spotifyConnectedPanel"
+            class="hidden p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 space-y-3"
+          >
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2 text-emerald-400 font-bold">
+                <span
+                  class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"
+                ></span>
+                <span>已啟用 Spotify 毫秒級自動同步</span>
+              </div>
+              <button
+                onclick="logoutSpotify()"
+                class="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-400 text-xs font-bold transition"
+              >
+                中斷連線
+              </button>
+            </div>
+            <p class="text-xs text-zinc-400">
+              系統正每 1.5 秒自動偵測你的車機/手機 Spotify
+              播放狀態。只要切換歌曲，歌詞庫將自動更新並對齊時間軸！
+            </p>
+          </div>
+
+          <!-- 未連線設定區塊 -->
+          <div id="spotifySetupPanel" class="space-y-4">
+            <div
+              class="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2 text-xs text-zinc-400 leading-relaxed"
+            >
+              <p class="text-white font-bold text-sm">
+                📌 如何取得免費 Client ID？（只需設定一次）
+              </p>
+              <ol class="list-decimal list-inside space-y-1">
+                <li>
+                  前往
+                  <a
+                    href="https://developer.spotify.com/dashboard"
+                    target="_blank"
+                    class="text-emerald-400 underline"
+                    >Spotify Developer Dashboard</a
+                  >
+                  登入並建立新 App。
+                </li>
+                <li>
+                  在 App Settings 的
+                  <strong>Redirect URIs</strong> 貼上下方網址並儲存：
+                </li>
+              </ol>
+              <div class="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  id="redirectUriDisplay"
+                  readonly
+                  class="flex-1 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 font-mono text-xs select-all"
+                />
+                <button
+                  onclick="copyRedirectUri()"
+                  class="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-semibold shrink-0"
+                >
+                  複製
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-zinc-300"
+                >輸入你的 Spotify Client ID：</label
+              >
+              <input
+                type="text"
+                id="spotifyClientIdInput"
+                placeholder="例如：a1b2c3d4e5f6g7h8i9j0..."
+                class="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <button
+              onclick="startSpotifyPKCELogin()"
+              class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+            >
+              <i class="fa-brands fa-spotify text-xl"></i> 前往 Spotify 授權登入
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // ==================== 核心狀態管理 ====================
+      let parsedLyrics = []; // 儲存解析後的歌詞物件陣列: [{ time: 秒數, text: 歌詞內容 }]
+      let isPlaying = false; // 播放狀態
+      let currentTime = 0; // 目前播放秒數
+      let totalDuration = 240; // 歌曲總長度 (預設 4 分鐘)
+      let timeOffset = 0; // 藍牙延遲補償秒數
+      let activeIndex = -1; // 目前高亮的歌詞索引
+      let fontSizeLevel = 2; // 字體大小等級 (1~4)
+      let timerInterval = null; // 本地平滑插值計時器
+
+      // Spotify PKCE 狀態管理
+      let spotifyAccessToken =
+        localStorage.getItem('spotify_access_token') || null;
+      let spotifyRefreshToken =
+        localStorage.getItem('spotify_refresh_token') || null;
+      let spotifyTokenExpiresAt = parseInt(
+        localStorage.getItem('spotify_expires_at') || '0',
+        10
+      );
+      let spotifyPollingInterval = null;
+      let currentSpotifyTrackId = null;
+      let isSpotifyMode = false;
+
+      const fontSizes = [
+        'text-lg sm:text-xl',
+        'text-xl sm:text-2xl',
+        'text-2xl sm:text-4xl',
+        'text-3xl sm:text-5xl',
+      ];
+
+      // 頁面載入時檢查是否為 Spotify OAuth 回調或已有 Token
+      window.addEventListener('DOMContentLoaded', async () => {
+        const cleanRedirectUri =
+          window.location.origin + window.location.pathname;
+        document.getElementById('redirectUriDisplay').value = cleanRedirectUri;
+        document.getElementById('spotifyClientIdInput').value =
+          localStorage.getItem('spotify_client_id') || '';
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const code = urlParams.get('code');
+
+        if (code) {
+          // 清除網址列上的 code 參數保持整潔
+          window.history.replaceState({}, document.title, cleanRedirectUri);
+          await exchangeSpotifyCodeForToken(code, cleanRedirectUri);
+        } else if (spotifyAccessToken) {
+          enableSpotifyMode();
+        }
+      });
+
+      // ==================== Spotify OAuth 2.0 PKCE 驗證流程 ====================
+      function generateRandomString(length) {
+        const possible =
+          'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+        const values = crypto.getRandomValues(new Uint8Array(length));
+        return values.reduce(
+          (acc, x) => acc + possible[x % possible.length],
+          ''
+        );
+      }
+
+      async function sha256(plain) {
+        const encoder = new TextEncoder();
+        const data = encoder.encode(plain);
+        return window.crypto.subtle.digest('SHA-256', data);
+      }
+
+      function base64urlencode(a) {
+        return btoa(String.fromCharCode.apply(null, new Uint8Array(a)))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+      }
+
+      async function startSpotifyPKCELogin() {
+        const clientId = document
+          .getElementById('spotifyClientIdInput')
+          .value.trim();
+        if (!clientId) {
+          showToast('請先輸入 Spotify Client ID');
+          return;
+        }
+        localStorage.setItem('spotify_client_id', clientId);
+
+        const codeVerifier = generateRandomString(64);
+        localStorage.setItem('spotify_code_verifier', codeVerifier);
+
+        const hashed = await sha256(codeVerifier);
+        const codeChallenge = base64urlencode(hashed);
+        const redirectUri = window.location.origin + window.location.pathname;
+
+        // 權限範圍：讀取目前播放狀態 + 遙控播放/暫停/上下首
+        const scope =
+          'user-read-currently-playing user-read-playback-state user-modify-playback-state';
+        const authUrl = new URL('https://accounts.spotify.com/authorize');
+        authUrl.search = new URLSearchParams({
+          response_type: 'code',
+          client_id: clientId,
+          scope: scope,
+          code_challenge_method: 'S256',
+          code_challenge: codeChallenge,
+          redirect_uri: redirectUri,
+        }).toString();
+
+        window.location.href = authUrl.toString();
+      }
+
+      async function exchangeSpotifyCodeForToken(code, redirectUri) {
+        const clientId = localStorage.getItem('spotify_client_id');
+        const codeVerifier = localStorage.getItem('spotify_code_verifier');
+        if (!clientId || !codeVerifier) return;
+
+        try {
+          const response = await fetch(
+            'https://accounts.spotify.com/api/token',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                client_id: clientId,
+                grant_type: 'authorization_code',
+                code: code,
+                redirect_uri: redirectUri,
+                code_verifier: codeVerifier,
+              }),
+            }
+          );
+          const data = await response.json();
+          if (data.access_token) {
+            saveSpotifyTokens(data);
+            enableSpotifyMode();
+            showToast('Spotify 授權成功！已開啟自動同步');
+          } else {
+            showToast('Spotify 授權失敗，請確認 Redirect URI 設定');
+          }
+        } catch (err) {
+          showToast('連接 Spotify 驗證伺服器失敗');
+        }
+      }
+
+      async function refreshSpotifyToken() {
+        const clientId = localStorage.getItem('spotify_client_id');
+        if (!clientId || !spotifyRefreshToken) return false;
+
+        try {
+          const response = await fetch(
+            'https://accounts.spotify.com/api/token',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                grant_type: 'refresh_token',
+                refresh_token: spotifyRefreshToken,
+                client_id: clientId,
+              }),
+            }
+          );
+          const data = await response.json();
+          if (data.access_token) {
+            saveSpotifyTokens(data);
+            return true;
+          }
+        } catch (e) {
+          console.error('Token refresh failed', e);
+        }
+        return false;
+      }
+
+      function saveSpotifyTokens(data) {
+        spotifyAccessToken = data.access_token;
+        if (data.refresh_token) spotifyRefreshToken = data.refresh_token;
+        spotifyTokenExpiresAt = Date.now() + (data.expires_in - 60) * 1000;
+
+        localStorage.setItem('spotify_access_token', spotifyAccessToken);
+        if (spotifyRefreshToken)
+          localStorage.setItem('spotify_refresh_token', spotifyRefreshToken);
+        localStorage.setItem(
+          'spotify_expires_at',
+          spotifyTokenExpiresAt.toString()
+        );
+      }
+
+      function logoutSpotify() {
+        stopSpotifyPolling();
+        isSpotifyMode = false;
+        spotifyAccessToken = null;
+        spotifyRefreshToken = null;
+        currentSpotifyTrackId = null;
+        localStorage.removeItem('spotify_access_token');
+        localStorage.removeItem('spotify_refresh_token');
+        localStorage.removeItem('spotify_expires_at');
+
+        updateSpotifyUIState();
+        closeModal('spotifyModal');
+        showToast('已中斷 Spotify 連線');
+      }
+
+      // ==================== Spotify 播放狀態自動輪詢與歌曲同步引擎 ====================
+      function enableSpotifyMode() {
+        isSpotifyMode = true;
+        updateSpotifyUIState();
+        startSpotifyPolling();
+      }
+
+      function updateSpotifyUIState() {
+        const statusText = document.getElementById('spotifyStatusText');
+        const statusBtn = document.getElementById('spotifyStatusBtn');
+        const connectedPanel = document.getElementById('spotifyConnectedPanel');
+        const setupPanel = document.getElementById('spotifySetupPanel');
+        const prevIcon = document.getElementById('prevBtnIcon');
+        const nextIcon = document.getElementById('nextBtnIcon');
+
+        if (isSpotifyMode) {
+          statusText.textContent = 'Spotify 同步中';
+          statusBtn.classList.add('border-emerald-500/50', 'bg-emerald-950/30');
+          connectedPanel.classList.remove('hidden');
+          setupPanel.classList.add('hidden');
+          prevIcon.className = 'fa-solid fa-backward-step';
+          nextIcon.className = 'fa-solid fa-forward-step';
+        } else {
+          statusText.textContent = '連接 Spotify';
+          statusBtn.classList.remove(
+            'border-emerald-500/50',
+            'bg-emerald-950/30'
+          );
+          connectedPanel.classList.add('hidden');
+          setupPanel.classList.remove('hidden');
+          prevIcon.className = 'fa-solid fa-rotate-left';
+          nextIcon.className = 'fa-solid fa-rotate-right';
+        }
+      }
+
+      function startSpotifyPolling() {
+        stopSpotifyPolling();
+        fetchSpotifyCurrentlyPlaying(); // 立即執行第一次
+        spotifyPollingInterval = setInterval(
+          fetchSpotifyCurrentlyPlaying,
+          1500
+        );
+      }
+
+      function stopSpotifyPolling() {
+        if (spotifyPollingInterval) {
+          clearInterval(spotifyPollingInterval);
+          spotifyPollingInterval = null;
+        }
+      }
+
+      async function fetchSpotifyCurrentlyPlaying() {
+        if (!isSpotifyMode || !spotifyAccessToken) return;
+
+        // 若 Token 即將過期則自動更新
+        if (Date.now() > spotifyTokenExpiresAt) {
+          const refreshed = await refreshSpotifyToken();
+          if (!refreshed) {
+            logoutSpotify();
+            return;
+          }
+        }
+
+        try {
+          const res = await fetch(
+            'https://api.spotify.com/v1/me/player/currently-playing',
+            {
+              headers: { Authorization: `Bearer ${spotifyAccessToken}` },
+            }
+          );
+
+          // 204 代表目前沒有任何裝置正在播放
+          if (res.status === 204) {
+            document.getElementById('trackTitle').textContent =
+              'Spotify 待命中';
+            document.getElementById('trackArtist').textContent =
+              '請在車機或手機上按下播放音樂';
+            if (isPlaying) togglePlay(false);
+            return;
+          }
+
+          if (res.status === 401) {
+            await refreshSpotifyToken();
+            return;
+          }
+
+          if (!res.ok) return;
+
+          const data = await res.json();
+          if (!data || !data.item) return;
+
+          const track = data.item;
+          const trackId = track.id;
+          const trackName = track.name;
+          const artistName = track.artists.map((a) => a.name).join(', ');
+          const albumName = track.album?.name || '';
+          const durationSec = track.duration_ms / 1000;
+          const progressSec = data.progress_ms / 1000;
+          const spotifyIsPlaying = data.is_playing;
+
+          // 1. 偵測到切換新歌 -> 自動去 LRCLIB 抓對應時間軸歌詞
+          if (trackId !== currentSpotifyTrackId) {
+            currentSpotifyTrackId = trackId;
+            document.getElementById('trackTitle').textContent = trackName;
+            document.getElementById('trackArtist').textContent = artistName;
+            totalDuration = durationSec;
+            await autoFetchLyricsForSpotifyTrack(
+              trackName,
+              artistName,
+              albumName,
+              durationSec
+            );
+          }
+
+          // 2. 校正時間軸進度（若與本地計時誤差超過 0.6 秒則強制校準，避免網路抖動造成歌詞跳動）
+          totalDuration = durationSec;
+          if (Math.abs(currentTime - progressSec) > 0.6) {
+            currentTime = progressSec;
+            updateProgressUI();
+            updateActiveLyric(true);
+          }
+
+          // 3. 同步播放/暫停狀態（利用本地 100ms 計時器在輪詢間隔內平滑推進秒數）
+          if (spotifyIsPlaying !== isPlaying) {
+            syncLocalPlayState(spotifyIsPlaying);
+          }
+        } catch (e) {
+          // 忽略網路瞬斷，等待下一次輪詢
+        }
+      }
+
+      async function autoFetchLyricsForSpotifyTrack(
+        trackName,
+        artistName,
+        albumName,
+        durationSec
+      ) {
+        const container = document.getElementById('lyricsContainer');
+        container.innerHTML = `
+                <div class="flex flex-col items-center justify-center py-20 text-emerald-400 gap-3">
+                    <i class="fa-solid fa-circle-notch fa-spin text-2xl"></i>
+                    <span class="text-sm font-semibold">正在為「${escapeHtml(
+                      trackName
+                    )}」配對同步歌詞...</span>
+                </div>
+            `;
+
+        // 清理歌名括號雜訊 (例如 "晴天 - Live" 或 "(Remastered)") 提高命中率
+        const cleanTrackName =
+          trackName.replace(/\s*[\(\-\[].*?[\)\]]?\s*$/g, '').trim() ||
+          trackName;
+
+        try {
+          // 優先使用精準匹配 API (/api/get)
+          const params = new URLSearchParams({
+            track_name: cleanTrackName,
+            artist_name: artistName.split(',')[0].trim(),
+            duration: Math.round(durationSec),
+          });
+          let res = await fetch(
+            `https://lrclib.net/api/get?${params.toString()}`
+          );
+
+          if (res.ok) {
+            const exactMatch = await res.json();
+            if (exactMatch && exactMatch.syncedLyrics) {
+              parsedLyrics = parseLRC(exactMatch.syncedLyrics);
+              renderLyrics();
+              return;
+            }
+          }
+
+          // 若精準匹配失敗，退回關鍵字搜尋 (/api/search)
+          res = await fetch(
+            `https://lrclib.net/api/search?q=${encodeURIComponent(
+              cleanTrackName + ' ' + artistName.split(',')[0]
+            )}`
+          );
+          const searchList = await res.json();
+          const bestMatch = searchList.find((item) => item.syncedLyrics);
+
+          if (bestMatch) {
+            parsedLyrics = parseLRC(bestMatch.syncedLyrics);
+            renderLyrics();
+          } else {
+            parsedLyrics = [];
+            container.innerHTML = `
+                        <div class="text-center space-y-3 py-20">
+                            <p class="text-zinc-400 text-base">此歌曲暫無動態時間軸歌詞</p>
+                            <button onclick="openSearchModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">手動搜尋其他版本</button>
+                        </div>
+                    `;
+          }
+        } catch (err) {
+          parsedLyrics = [];
+          container.innerHTML = `<div class="text-center text-red-400 py-20">歌詞載入失敗，請檢查網路狀態</div>`;
+        }
+      }
+
+      // 遙控 Spotify 播放/暫停/上下首
+      async function sendSpotifyCommand(endpoint, method = 'POST') {
+        if (!spotifyAccessToken) return;
+        try {
+          await fetch(`https://api.spotify.com/v1/me/player/${endpoint}`, {
+            method: method,
+            headers: { Authorization: `Bearer ${spotifyAccessToken}` },
+          });
+          setTimeout(fetchSpotifyCurrentlyPlaying, 300);
+        } catch (e) {
+          showToast('Spotify 遙控指令發送失敗（需 Premium 帳號）');
+        }
+      }
+
+      // ==================== LRC 時間軸解析引擎 ====================
+      /**
+       * 將標準 LRC 字串解析為時間軸陣列
+       * 支援格式: [01:23.45] 歌詞內容 或 [01:23.456] 歌詞內容
+       */
+      function parseLRC(lrcText) {
+        const lines = lrcText.split('\n');
+        const result = [];
+        const timeRegex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/g;
+
+        lines.forEach((line) => {
+          const matches = [...line.matchAll(timeRegex)];
+          const text = line.replace(timeRegex, '').trim();
+
+          if (matches.length > 0 && text) {
+            matches.forEach((match) => {
+              const minutes = parseInt(match[1], 10);
+              const seconds = parseInt(match[2], 10);
+              const milliseconds = parseInt(match[3].padEnd(3, '0'), 10);
+              const totalSeconds = minutes * 60 + seconds + milliseconds / 1000;
+              result.push({ time: totalSeconds, text });
+            });
+          }
+        });
+
+        // 依時間先後排序
+        return result.sort((a, b) => a.time - b.time);
+      }
+
+      // ==================== 渲染歌詞畫面 ====================
+      function renderLyrics() {
+        const container = document.getElementById('lyricsContainer');
+        if (parsedLyrics.length === 0) {
+          container.innerHTML = `<div class="text-center text-zinc-500 py-20">此歌曲暫無動態時間軸歌詞</div>`;
+          return;
+        }
+
+        const sizeClass = fontSizes[fontSizeLevel];
+        container.innerHTML = parsedLyrics
+          .map(
+            (item, index) => `
+                <div id="line-${index}"
+                     onclick="jumpToLine(${index})"
+                     class="lyric-line lyric-inactive cursor-pointer leading-snug ${sizeClass}">
+                    ${escapeHtml(item.text)}
+                </div>
+            `
+          )
+          .join('');
+
+        activeIndex = -1;
+        updateActiveLyric(true);
+      }
+
+      // ==================== 同步滾動與高亮計算 ====================
+      function updateActiveLyric(forceScroll = false) {
+        if (parsedLyrics.length === 0) return;
+
+        // 加入延遲補償 (timeOffset 為正代表歌詞延後出現，相當於目前時間減去 offset)
+        const adjustedTime = currentTime - timeOffset;
+
+        let newIndex = -1;
+        for (let i = 0; i < parsedLyrics.length; i++) {
+          if (adjustedTime >= parsedLyrics[i].time) {
+            newIndex = i;
+          } else {
+            break;
+          }
+        }
+
+        if (newIndex !== activeIndex || forceScroll) {
+          // 移除舊的高亮
+          if (activeIndex >= 0) {
+            const prevEl = document.getElementById(`line-${activeIndex}`);
+            if (prevEl) {
+              prevEl.classList.remove('lyric-active');
+              prevEl.classList.add('lyric-inactive');
+            }
+          }
+
+          activeIndex = newIndex;
+
+          // 加上新的高亮並置中滾動
+          if (activeIndex >= 0) {
+            const currEl = document.getElementById(`line-${activeIndex}`);
+            if (currEl) {
+              currEl.classList.remove('lyric-inactive');
+              currEl.classList.add('lyric-active');
+              currEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }
+      }
+
+      // ==================== 串接免費開源 LRCLIB API 搜尋歌詞 ====================
+      async function searchLyricsFromAPI(event) {
+        event.preventDefault();
+        const query = document.getElementById('searchInput').value.trim();
+        if (!query) return;
+
+        const resultsBox = document.getElementById('searchResults');
+        resultsBox.innerHTML = `
+                <div class="flex items-center justify-center py-8 text-blue-400 gap-2">
+                    <i class="fa-solid fa-circle-notch fa-spin"></i>
+                    <span class="text-sm">正在搜尋 LRCLIB 歌詞庫...</span>
+                </div>
+            `;
+
+        try {
+          const response = await fetch(
+            `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`
+          );
+          const data = await response.json();
+
+          // 過濾出有「動態時間軸歌詞 (syncedLyrics)」的結果
+          const syncedTracks = data.filter((item) => item.syncedLyrics);
+
+          if (syncedTracks.length === 0) {
+            resultsBox.innerHTML = `<p class="text-center text-zinc-400 text-sm py-6">找不到含動態時間軸的歌詞，請嘗試更換關鍵字（例如只打歌名）。</p>`;
+            return;
+          }
+
+          resultsBox.innerHTML = syncedTracks
+            .slice(0, 10)
+            .map(
+              (track, idx) => `
+                    <div onclick='selectTrack(${JSON.stringify(track).replace(
+                      /'/g,
+                      '&#39;'
+                    )})'
+                         class="p-3.5 rounded-2xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 cursor-pointer transition flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="font-bold text-white text-sm truncate">${escapeHtml(
+                              track.trackName
+                            )}</div>
+                            <div class="text-xs text-zinc-400 truncate">${escapeHtml(
+                              track.artistName
+                            )} • ${escapeHtml(track.albumName || '單曲')}</div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-xs font-mono shrink-0">
+                            ${formatTime(track.duration || 240)}
+                        </span>
+                    </div>
+                `
+            )
+            .join('');
+        } catch (error) {
+          resultsBox.innerHTML = `<p class="text-center text-red-400 text-sm py-6">搜尋失敗，請檢查網路連線。</p>`;
+        }
+      }
+
+      function selectTrack(track) {
+        document.getElementById('trackTitle').textContent = track.trackName;
+        document.getElementById('trackArtist').textContent = track.artistName;
+        totalDuration = track.duration || 240;
+        parsedLyrics = parseLRC(track.syncedLyrics);
+
+        resetPlayer();
+        renderLyrics();
+        closeModal('searchModal');
+        togglePlay(true); // 自動開始播放計時
+        showToast(`已載入：${track.trackName}`);
+      }
+
+      // ==================== 播放控制與計時器 ====================
+      function syncLocalPlayState(shouldPlay) {
+        isPlaying = shouldPlay;
+        const icon = document.getElementById('playPauseIcon');
+        if (isPlaying) {
+          icon.classList.remove('fa-play', 'ml-0.5');
+          icon.classList.add('fa-pause');
+          startTimer();
+        } else {
+          icon.classList.remove('fa-pause');
+          icon.classList.add('fa-play', 'ml-0.5');
+          stopTimer();
+        }
+      }
+
+      function togglePlay(forcePlay = null) {
+        if (isSpotifyMode) {
+          const targetPlay = forcePlay !== null ? forcePlay : !isPlaying;
+          sendSpotifyCommand(targetPlay ? 'play' : 'pause', 'PUT');
+          syncLocalPlayState(targetPlay);
+          return;
+        }
+
+        if (parsedLyrics.length === 0) {
+          showToast('請先搜尋歌曲或載入示範歌詞');
+          return;
+        }
+
+        const nextPlayState = forcePlay !== null ? forcePlay : !isPlaying;
+        syncLocalPlayState(nextPlayState);
+      }
+
+      function handlePrevOrSeek() {
+        if (isSpotifyMode) {
+          sendSpotifyCommand('previous', 'POST');
+        } else {
+          seekRelative(-5);
+        }
+      }
+
+      function handleNextOrSeek() {
+        if (isSpotifyMode) {
+          sendSpotifyCommand('next', 'POST');
+        } else {
+          seekRelative(5);
+        }
+      }
+
+      function startTimer() {
+        stopTimer();
+        let lastTick = Date.now();
+        timerInterval = setInterval(() => {
+          const now = Date.now();
+          const delta = (now - lastTick) / 1000;
+          lastTick = now;
+
+          currentTime += delta;
+          if (currentTime >= totalDuration) {
+            currentTime = totalDuration;
+            if (!isSpotifyMode) togglePlay(false);
+          }
+          updateProgressUI();
+          updateActiveLyric();
+        }, 100); // 每 100ms 更新一次，確保滾動流暢
+      }
+
+      function stopTimer() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+      }
+
+      function resetPlayer() {
+        stopTimer();
+        isPlaying = false;
+        currentTime = 0;
+        document.getElementById('playPauseIcon').className =
+          'fa-solid fa-play ml-0.5';
+        updateProgressUI();
+      }
+
+      function updateProgressUI() {
+        const progressBar = document.getElementById('progressBar');
+        progressBar.max = totalDuration;
+        progressBar.value = currentTime;
+
+        document.getElementById('currentTimeText').textContent =
+          formatTime(currentTime);
+        document.getElementById('totalTimeText').textContent =
+          formatTime(totalDuration);
+      }
+
+      // 拖曳進度條 (Spotify 模式下同步跳轉車機進度)
+      document.getElementById('progressBar').addEventListener('change', (e) => {
+        const targetSec = parseFloat(e.target.value);
+        if (isSpotifyMode) {
+          sendSpotifyCommand(
+            `seek?position_ms=${Math.round(targetSec * 1000)}`,
+            'PUT'
+          );
+        }
+      });
+
+      document.getElementById('progressBar').addEventListener('input', (e) => {
+        currentTime = parseFloat(e.target.value);
+        updateProgressUI();
+        updateActiveLyric(true);
+      });
+
+      function seekRelative(seconds) {
+        currentTime = Math.max(
+          0,
+          Math.min(totalDuration, currentTime + seconds)
+        );
+        updateProgressUI();
+        updateActiveLyric(true);
+      }
+
+      function jumpToLine(index) {
+        if (parsedLyrics[index]) {
+          const targetSec = Math.max(0, parsedLyrics[index].time + timeOffset);
+          currentTime = targetSec;
+          updateProgressUI();
+          updateActiveLyric(true);
+          if (isSpotifyMode) {
+            sendSpotifyCommand(
+              `seek?position_ms=${Math.round(targetSec * 1000)}`,
+              'PUT'
+            );
+          } else if (!isPlaying) {
+            togglePlay(true);
+          }
+        }
+      }
+
+      // ==================== 藍牙延遲補償與字體調整 ====================
+      function adjustOffset(delta) {
+        timeOffset = Math.round((timeOffset + delta) * 10) / 10;
+        updateOffsetUI();
+        updateActiveLyric(true);
+      }
+
+      function resetOffset() {
+        timeOffset = 0;
+        updateOffsetUI();
+        updateActiveLyric(true);
+      }
+
+      function updateOffsetUI() {
+        const sign = timeOffset > 0 ? '+' : '';
+        const text = `${sign}${timeOffset.toFixed(1)}s`;
+        document.getElementById('offsetBadge').textContent = text;
+        document.getElementById('offsetDisplay').textContent = text;
+      }
+
+      function changeFontSize(delta) {
+        fontSizeLevel = Math.max(
+          0,
+          Math.min(fontSizes.length - 1, fontSizeLevel + delta)
+        );
+        renderLyrics();
+      }
+
+      // ==================== 示範歌詞與自訂匯入 ====================
+      function loadDemoLyrics() {
+        const demoLrc = `
+[00:01.00] 🚗 特斯拉車載同步歌詞測試模式啟動
+[00:04.20] 支援自動時間軸滾動與高對比夜間顯示
+[00:07.80] 點擊任意一句歌詞，即可立即跳轉播放進度
+[00:11.50] 若車機藍牙播放有延遲，可點擊右上角微調秒數
+[00:15.20] 你也可以點擊「搜尋歌詞」直接抓取線上歌庫
+[00:19.00] 祝你行車平安，享受每一次純電旅程！
+            `.trim();
+
+        document.getElementById('trackTitle').textContent =
+          '車載同步歌詞系統 (示範曲目)';
+        document.getElementById('trackArtist').textContent =
+          'Tesla Web Lyrics Demo';
+        totalDuration = 24;
+        parsedLyrics = parseLRC(demoLrc);
+        resetPlayer();
+        renderLyrics();
+        togglePlay(true);
+      }
+
+      function applyCustomLrc() {
+        const raw = document.getElementById('lrcTextarea').value;
+        const parsed = parseLRC(raw);
+        if (parsed.length === 0) {
+          showToast('無法解析歌詞，請確認包含 [mm:ss.xx] 時間標籤');
+          return;
+        }
+        document.getElementById('trackTitle').textContent = '自訂匯入歌詞';
+        document.getElementById(
+          'trackArtist'
+        ).textContent = `共 ${parsed.length} 句時間軸歌詞`;
+        totalDuration = Math.ceil(parsed[parsed.length - 1].time + 10);
+        parsedLyrics = parsed;
+        resetPlayer();
+        renderLyrics();
+        closeModal('lrcModal');
+        togglePlay(true);
+      }
+
+      // ==================== 工具函式與彈窗控制 ====================
+      function openSearchModal() {
+        document.getElementById('searchModal').classList.remove('hidden');
+        setTimeout(() => document.getElementById('searchInput').focus(), 100);
+      }
+      function openLrcModal() {
+        document.getElementById('lrcModal').classList.remove('hidden');
+      }
+      function openOffsetModal() {
+        document.getElementById('offsetModal').classList.remove('hidden');
+      }
+      function openSpotifyModal() {
+        document.getElementById('spotifyModal').classList.remove('hidden');
+      }
+      function closeModal(id) {
+        document.getElementById(id).classList.add('hidden');
+      }
+
+      function copyRedirectUri() {
+        const input = document.getElementById('redirectUriDisplay');
+        input.select();
+        document.execCommand('copy');
+        showToast('已複製 Redirect URI！');
+      }
+
+      function toggleFullScreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {
+            showToast('目前瀏覽器環境不支援全螢幕切換');
+          });
+        } else {
+          document.exitFullscreen();
+        }
+      }
+
+      function formatTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function escapeHtml(str) {
+        return str.replace(
+          /[&<>"']/g,
+          (m) =>
+            ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            }[m])
+        );
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById('ToastBox');
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        setTimeout(() => toast.classList.add('opacity-0'), 2500);
+      }
+    </script>
+  </body>
+</html>
